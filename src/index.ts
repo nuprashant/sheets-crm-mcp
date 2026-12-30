@@ -1,69 +1,88 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-
-type LeadStatus = "New" | "Contacted" | "Qualified" | "Won" | "Lost";
-
-interface Lead {
-  name: string;
-  email: string;
-  company: string;
-  status: LeadStatus;
-  /** YYYY-MM-DD */
-  last_contact: string;
-}
-
-const leads: Lead[] = [
-  {
-    name: "Maya Thornbury",
-    email: "maya.thornbury@example.com",
-    company: "Bluefern Logistics",
-    status: "New",
-    last_contact: "2026-12-21",
-  },
-  {
-    name: "Owen Castellane",
-    email: "owen.castellane@example.com",
-    company: "Harrowgate Dental",
-    status: "Contacted",
-    last_contact: "2026-12-15",
-  },
-  {
-    name: "Priya Venkataswami",
-    email: "priya.venkataswami@example.com",
-    company: "Lumen & Oak Interiors",
-    status: "Qualified",
-    last_contact: "2026-12-09",
-  },
-  {
-    name: "Tomas Lindqvarn",
-    email: "tomas.lindqvarn@example.com",
-    company: "Northpier Coffee",
-    status: "Won",
-    last_contact: "2026-11-27",
-  },
-  {
-    name: "Adaeze Okonwell",
-    email: "adaeze.okonwell@example.com",
-    company: "Quillstone Legal",
-    status: "Lost",
-    last_contact: "2026-10-30",
-  },
-];
+import { z } from "zod";
+import {
+  findLeadByEmail,
+  getLeads,
+  getLeadsByStatus,
+  LEAD_STATUSES,
+} from "./sheets.js";
 
 const server = new McpServer({ name: "sheets-crm-mcp", version: "1.0.0" });
+
+const annotations = { readOnlyHint: true, openWorldHint: true };
+
+const text = (value: string) => ({
+  content: [{ type: "text" as const, text: value }],
+});
+const json = (value: unknown) => text(JSON.stringify(value, null, 2));
 
 server.registerTool(
   "list_leads",
   {
     title: "List leads",
     description:
-      "List all CRM leads as a JSON array. Each lead has name, email, company, " +
-      "status (New, Contacted, Qualified, Won or Lost) and last_contact (YYYY-MM-DD).",
-    annotations: { readOnlyHint: true, openWorldHint: false },
+      "Get every lead in the CRM Google Sheet, in sheet order. Use this for " +
+      "questions about the whole pipeline (totals, counts per status, who was " +
+      "contacted least recently) or to look someone up by name or company, " +
+      "since no other tool searches those fields. If you have the lead's exact " +
+      "email, use find_lead; if you only need leads in one status, use " +
+      "leads_by_status. Returns a JSON array of leads with name, email, company, " +
+      "status (normally New, Contacted, Qualified, Won or Lost) and last_contact " +
+      "(date of last contact, normally YYYY-MM-DD). Empty cells are empty " +
+      "strings. Read-only.",
+    annotations,
   },
-  async () => ({
-    content: [{ type: "text", text: JSON.stringify(leads, null, 2) }],
-  }),
+  async () => json(await getLeads()),
+);
+
+server.registerTool(
+  "find_lead",
+  {
+    title: "Find lead by email",
+    description:
+      "Look up one lead in the CRM Google Sheet by email address. Use this when " +
+      "you know the person's full email and want their company, status or last " +
+      "contact date, or want to check whether that email is already a lead. The " +
+      "whole address must match, ignoring case; partial addresses, names and " +
+      "domains will not match, so use list_leads for those. Returns one JSON " +
+      "object with name, email, company, status and last_contact, or a message " +
+      "saying no lead has that email. If several rows share the email, only the " +
+      "first is returned. Read-only.",
+    inputSchema: {
+      email: z
+        .string()
+        .trim()
+        .min(1)
+        .describe("Full email address of the lead, e.g. jane@example.com"),
+    },
+    annotations,
+  },
+  async ({ email }) => {
+    const lead = await findLeadByEmail(email);
+    return lead ? json(lead) : text(`No lead found with email ${email}.`);
+  },
+);
+
+server.registerTool(
+  "leads_by_status",
+  {
+    title: "List leads by status",
+    description:
+      "Get all leads in the CRM Google Sheet that are at one pipeline status. " +
+      "Use this for questions about a single stage, such as which leads are new, " +
+      "which are qualified, or which deals were won or lost. To compare or count " +
+      "across several statuses, call list_leads once instead. Returns a JSON " +
+      "array of leads with name, email, company, status and last_contact; an " +
+      "empty array means no lead has that status. Read-only.",
+    inputSchema: {
+      status: z
+        .enum(LEAD_STATUSES)
+        .describe("The pipeline status to filter by"),
+    },
+    annotations,
+  },
+  async ({ status }) => json(await getLeadsByStatus(status)),
 );
 
 // stdout carries the MCP protocol, so all logging must go to stderr.
