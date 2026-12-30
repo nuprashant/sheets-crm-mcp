@@ -1,12 +1,8 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { z } from "zod";
-import {
-  findLeadByEmail,
-  getLeads,
-  getLeadsByStatus,
-  LEAD_STATUSES,
-} from "./sheets.js";
+import { runTool } from "./errors.js";
+import { byStatus, emailSchema, findByEmail, statusSchema } from "./leads.js";
+import { getLeads } from "./sheets.js";
 
 const server = new McpServer({ name: "sheets-crm-mcp", version: "1.0.0" });
 
@@ -33,7 +29,7 @@ server.registerTool(
       "strings. Read-only.",
     annotations,
   },
-  async () => json(await getLeads()),
+  () => runTool(async () => json(await getLeads())),
 );
 
 server.registerTool(
@@ -50,18 +46,17 @@ server.registerTool(
       "saying no lead has that email. If several rows share the email, only the " +
       "first is returned. Read-only.",
     inputSchema: {
-      email: z
-        .string()
-        .trim()
-        .min(1)
-        .describe("Full email address of the lead, e.g. jane@example.com"),
+      email: emailSchema.describe(
+        "Full email address of the lead, e.g. jane@example.com",
+      ),
     },
     annotations,
   },
-  async ({ email }) => {
-    const lead = await findLeadByEmail(email);
-    return lead ? json(lead) : text(`No lead found with email ${email}.`);
-  },
+  ({ email }) =>
+    runTool(async () => {
+      const lead = findByEmail(await getLeads(), email);
+      return lead ? json(lead) : text(`No lead found with email ${email}.`);
+    }),
 );
 
 server.registerTool(
@@ -76,13 +71,12 @@ server.registerTool(
       "array of leads with name, email, company, status and last_contact; an " +
       "empty array means no lead has that status. Read-only.",
     inputSchema: {
-      status: z
-        .enum(LEAD_STATUSES)
-        .describe("The pipeline status to filter by"),
+      status: statusSchema.describe("The pipeline status to filter by"),
     },
     annotations,
   },
-  async ({ status }) => json(await getLeadsByStatus(status)),
+  ({ status }) =>
+    runTool(async () => json(byStatus(await getLeads(), status))),
 );
 
 // stdout carries the MCP protocol, so all logging must go to stderr.

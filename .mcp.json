@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "sheets-crm": {
+      "command": "node",
+      "args": ["dist/index.js"],
+      "env": {
+        "GOOGLE_SA_KEY_PATH": "${GOOGLE_SA_KEY_PATH}",
+        "SHEET_ID": "${SHEET_ID}"
+      }
+    }
+  }
+}
