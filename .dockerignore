@@ -1,0 +1,15 @@
+**/node_modules
+dist
+.git
+**/.env
+**/.env.*
+
+# Key files. Google names its keys like project-abc123.json, so ignore all JSON
+# except the files the build needs.
+**/*.pem
+**/*.key
+**/*.p12
+**/*.json
+!package.json
+!package-lock.json
+!tsconfig.json
